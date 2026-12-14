@@ -881,7 +881,7 @@ export default function Home() {
                             <Checkbox checked={cs.checked} indeterminate={cs.indeterminate} onChange={() => toggleMany(cg.items)} title="Sélectionner toutes les mémoires de ce client" />
                             <div className="avatar">{initials(cg.name)}</div>
                             <div className="min-w-0 flex-1">
-                              <p className="font-bold text-slate-800 truncate">{cg.name}</p>
+                              <p className="font-bold text-slate-800 truncate" title={cg.name}>{cg.name}</p>
                               <p className="text-xs text-slate-500">{cg.items.length} mémoire(s)</p>
                             </div>
                             <div className="hidden sm:flex items-center gap-5 text-sm tabular-nums">
@@ -909,8 +909,8 @@ export default function Home() {
                                       return (
                                         <tr key={m.id} className={`cursor-pointer ${isSel ? 'row-selected' : ''}`} onClick={() => toggleOne(m.id)}>
                                           <td><Checkbox checked={isSel} onChange={() => toggleOne(m.id)} /></td>
-                                          <td className="font-semibold text-slate-700 max-w-xs">
-                                            <span className="line-clamp-2">{m.titre || 'MÉMOIRE DE RÈGLEMENT'}</span>
+                                          <td className="font-semibold text-slate-700 min-w-[260px]" title={m.titre || 'MÉMOIRE DE RÈGLEMENT'}>
+                                            <span className="block whitespace-normal break-words leading-snug">{m.titre || 'MÉMOIRE DE RÈGLEMENT'}</span>
                                             {Array.isArray(m.details) && m.details.length > 0 && <span className="text-[11px] text-slate-400 font-normal">{m.details.length} ligne(s) de contrat</span>}
                                           </td>
                                           <td className="whitespace-nowrap">{format(new Date(m.date_memoire), 'dd/MM/yyyy')}</td>
