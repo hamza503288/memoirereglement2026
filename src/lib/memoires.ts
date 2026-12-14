@@ -21,7 +21,17 @@ export interface MemoireDB {
   details?: MemoireLine[] | null;
   pdf_url?: string;
   titre?: string;
+  created_at?: string;
 }
+
+/** Horodatage de création : `created_at` si la colonne existe, sinon la date de la mémoire. */
+export function createdTime(m: Pick<MemoireDB, 'created_at' | 'date_memoire'>): number {
+  const t = Date.parse(m.created_at || m.date_memoire);
+  return isNaN(t) ? 0 : t;
+}
+
+/** Tri du plus récent au plus ancien. */
+export const byNewest = (a: MemoireDB, b: MemoireDB) => createdTime(b) - createdTime(a);
 
 export interface Paiement {
   id: string;

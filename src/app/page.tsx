@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import {
-  Branche, MemoireDB, MemoireLine, Paiement, clientKey, fmt, getMemoireYear, getPaid, initials, numberToFrench, rate,
+  Branche, MemoireDB, byNewest, createdTime, MemoireLine, Paiement, clientKey, fmt, getMemoireYear, getPaid, initials, numberToFrench, rate,
 } from '@/lib/memoires';
 import { buildDecomptePDF, groupByClient } from '@/lib/decompte';
 
@@ -363,7 +363,7 @@ export default function Home() {
     try {
       const { data, error } = await supabase.from('memoires').select('*').order('date_memoire', { ascending: false });
       if (error) throw error;
-      setMemoires(data || []);
+      setMemoires(((data || []) as MemoireDB[]).sort(byNewest));
 
       const { data: allPaiements, error: pErr } = await supabase.from('paiements').select('memoire_id, montant');
       if (!pErr && allPaiements) {
@@ -518,8 +518,10 @@ export default function Home() {
       g.paid += getPaid(m, paidMap);
     }
     return [...byYear.entries()].sort((a, b) => b[0] - a[0]).map(([year, cmap]) => {
-      const clients = [...cmap.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-      clients.forEach((c) => c.items.sort((a, b) => b.date_memoire.localeCompare(a.date_memoire)));
+      const clients = [...cmap.values()];
+      clients.forEach((c) => c.items.sort(byNewest));
+      // Clients classés selon leur mémoire la plus récente
+      clients.sort((a, b) => createdTime(b.items[0]) - createdTime(a.items[0]));
       return {
         year, clients,
         items: clients.flatMap((c) => c.items),
@@ -606,7 +608,7 @@ export default function Home() {
       return { year: y, count: items.length, total: t, paid: p };
     });
     const perClient = groupByClient(list, paidMap).sort((a, b) => b.total - a.total);
-    const drill = statsDrilldown === 'none' ? [] : list.filter((m) => norm(m.statut) === statsDrilldown);
+    const drill = statsDrilldown === 'none' ? [] : list.filter((m) => norm(m.statut) === statsDrilldown).sort(byNewest);
     return { list, total, paid, counts, perYear, perClient, drill };
   }, [memoires, paidMap, statsYear, years, statsDrilldown]);
 
