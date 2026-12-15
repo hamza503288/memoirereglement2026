@@ -13,7 +13,7 @@ import { format } from 'date-fns';
 import {
   Branche, MemoireDB, byNewest, createdTime, MemoireLine, Paiement, clientKey, fmt, getMemoireYear, getPaid, initials, numberToFrench, rate,
 } from '@/lib/memoires';
-import { buildDecomptePDF, groupByClient } from '@/lib/decompte';
+import { buildDecomptePDF, groupByClient, mergeWithMemoirePDFs } from '@/lib/decompte';
 
 /* ============================================================
    Petits composants visuels
@@ -221,6 +221,7 @@ export default function Home() {
   const [decompteOpen, setDecompteOpen] = useState(false);
   const [includeDetails, setIncludeDetails] = useState(true);
   const [printing, setPrinting] = useState(false);
+  const [attachPdfs, setAttachPdfs] = useState(true);
 
   // Paiement partiel
   const [partialModal, setPartialModal] = useState<{ memoireId: string; client: string; total: number; paid: number } | null>(null);
@@ -573,14 +574,46 @@ export default function Home() {
     setPrinting(true);
     try {
       const doc = await buildDecomptePDF(selectedMemoires, paidMap, includeDetails);
-      if (mode === 'download') {
-        doc.save(`Decompte_${format(new Date(), 'yyyyMMdd_HHmmss')}.pdf`);
-      } else {
-        doc.autoPrint();
-        const url = String(doc.output('bloburl'));
-        if (win) win.location.href = url; else window.open(url, '_blank');
+      const fileName = `Decompte_${format(new Date(), 'yyyyMMdd_HHmmss')}.pdf`;
+
+      if (!attachPdfs) {
+        if (mode === 'download') {
+          doc.save(fileName);
+        } else {
+          doc.autoPrint();
+          const url = String(doc.output('bloburl'));
+          if (win) win.location.href = url; else window.open(url, '_blank');
+        }
+        showToast('Décompte généré', 'success');
+        return;
       }
-      showToast('Décompte généré', 'success');
+
+      // Décompte + PDF d'origine des mémoires défalquées, en un seul fichier
+      const { bytes, missing, attached } = await mergeWithMemoirePDFs(doc, selectedMemoires, paidMap, mode === 'print');
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
+      if (mode === 'download') {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } else if (win) {
+        win.location.href = url;
+      } else {
+        window.open(url, '_blank');
+      }
+
+      if (missing.length > 0) {
+        const names = missing.slice(0, 3).map((m) => m.titre || m.client).join(', ');
+        showToast(
+          `Décompte généré avec ${attached} PDF joint(s). ${missing.length} PDF introuvable(s) : ${names}${missing.length > 3 ? '…' : ''}`,
+          'error'
+        );
+      } else {
+        showToast(`Décompte généré avec ${attached} PDF de mémoire(s) joint(s)`, 'success');
+      }
     } catch (error: unknown) {
       win?.close();
       showToast('Erreur génération du décompte : ' + (error as Error)?.message, 'error');
@@ -1184,10 +1217,19 @@ export default function Home() {
                 </div>
                 <p className="text-xs italic text-slate-500">Arrêté à la somme de : <b className="not-italic text-slate-700">{numberToFrench(selTotals.total)}</b></p>
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-                  <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none">
-                    <input type="checkbox" className="pro-check" checked={includeDetails} onChange={(e) => setIncludeDetails(e.target.checked)} />
-                    Inclure le détail des contrats (si disponible)
-                  </label>
+                  <div className="flex flex-col gap-2">
+                    <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none">
+                      <input type="checkbox" className="pro-check" checked={includeDetails} onChange={(e) => setIncludeDetails(e.target.checked)} />
+                      Inclure le détail des contrats (si disponible)
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none">
+                      <input type="checkbox" className="pro-check" checked={attachPdfs} onChange={(e) => setAttachPdfs(e.target.checked)} />
+                      Joindre les PDF des mémoires défalquées
+                      <span className="text-xs text-slate-400">
+                        ({selectedMemoires.filter((m) => m.pdf_url).length}/{selectedMemoires.length} disponibles)
+                      </span>
+                    </label>
+                  </div>
                   <div className="flex gap-2">
                     <button onClick={() => printDecompte('download')} disabled={printing || groups.length === 0} className="btn-ghost"><Download size={17} />Télécharger PDF</button>
                     <button onClick={() => printDecompte('print')} disabled={printing || groups.length === 0} className="btn-secondary">

@@ -1,4 +1,5 @@
 import jsPDF from 'jspdf';
+import { PDFDocument } from 'pdf-lib';
 import autoTable, { RowInput } from 'jspdf-autotable';
 import { format } from 'date-fns';
 import { MemoireDB, clientKey, fmt, getMemoireYear, getPaid, numberToFrench, rate } from './memoires';
@@ -283,4 +284,52 @@ export async function buildDecomptePDF(
   }
 
   return doc;
+}
+
+export interface MergedDecompte {
+  bytes: Uint8Array;
+  /** Mémoires dont le PDF n'a pas pu être joint (pas de lien ou téléchargement impossible). */
+  missing: MemoireDB[];
+  attached: number;
+}
+
+/**
+ * Ajoute, après le décompte, le PDF d'origine de chaque mémoire défalquée
+ * (même ordre que dans le décompte : par client, puis par année et date).
+ */
+export async function mergeWithMemoirePDFs(
+  decompte: jsPDF,
+  memoires: MemoireDB[],
+  paidMap: Record<string, number>,
+  autoPrint = false
+): Promise<MergedDecompte> {
+  const merged = await PDFDocument.load(decompte.output('arraybuffer'));
+  const ordered = groupByClient(memoires, paidMap).flatMap((g) => g.memoires);
+
+  // Téléchargements en parallèle, fusion dans l'ordre.
+  const sources = await Promise.all(
+    ordered.map(async (m) => {
+      if (!m.pdf_url) return null;
+      try {
+        const res = await fetch(m.pdf_url, { cache: 'no-store' });
+        if (!res.ok) return null;
+        return await PDFDocument.load(await res.arrayBuffer(), { ignoreEncryption: true });
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  const missing: MemoireDB[] = [];
+  let attached = 0;
+  for (let i = 0; i < ordered.length; i++) {
+    const src = sources[i];
+    if (!src) { missing.push(ordered[i]); continue; }
+    const pages = await merged.copyPages(src, src.getPageIndices());
+    pages.forEach((p) => merged.addPage(p));
+    attached++;
+  }
+
+  if (autoPrint) merged.addJavaScript('autoPrint', 'this.print({bUI: true, bSilent: false, bShrinkToFit: true});');
+  return { bytes: await merged.save(), missing, attached };
 }
